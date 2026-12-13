@@ -1,0 +1,52 @@
+name: Buscar Daily Job Alerts
+
+on:
+  schedule:
+    # 03:00 UTC = 08:30 AM IST every day
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview only (do not send email)"
+        required: false
+        default: "true"
+
+jobs:
+  send-alerts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Restore seen-jobs SQLite cache
+        uses: actions/cache@v4
+        with:
+          path: data/jobpilot.db
+          key: buscar-alerts-db-${{ github.run_id }}
+          restore-keys: |
+            buscar-alerts-db-
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run daily alerts
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT || '587' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          ALERT_TO_EMAIL: ${{ secrets.ALERT_TO_EMAIL }}
+          ALERT_QUERY: ${{ vars.ALERT_QUERY || 'React developer fresher' }}
+          ALERT_LOCATION: ${{ vars.ALERT_LOCATION || '' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          ARGS=(--query "$ALERT_QUERY" --date 3days)
+          if [ -n "$ALERT_LOCATION" ]; then ARGS+=(--location "$ALERT_LOCATION"); fi
+          if [ "$DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          python alerts.py "${ARGS[@]}"
